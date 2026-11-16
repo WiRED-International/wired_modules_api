@@ -1,5 +1,6 @@
 const { Model, DataTypes } = require('sequelize');
 const sequelize = require('../../config/connection');
+const { isValidLocationTimeZone } = require('../../utils/locationTimezone');
 
 class Locations extends Model {}
 
@@ -35,6 +36,18 @@ Locations.init(
           'sub_county',
           'city',
         ]],
+      },
+    },
+
+    time_zone: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      validate: {
+        isIanaTimeZone(value) {
+          if (value != null && !isValidLocationTimeZone(value)) {
+            throw new Error('time_zone must be a valid IANA timezone identifier.');
+          }
+        },
       },
     },
 

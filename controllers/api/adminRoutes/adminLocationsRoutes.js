@@ -11,6 +11,30 @@ const { Op } = require('sequelize');
 const auth = require('../../../middleware/auth');
 const requireRoles = require('../../../middleware/requireRoles');
 const ROLES = require('../../../utils/roles');
+const { isValidLocationTimeZone } = require('../../../utils/locationTimezone');
+
+function locationError(message) {
+  const error = new Error(message);
+  error.status = 400;
+  return error;
+}
+
+// Hierarchy validation is independent of timezone selection. Read only the
+// selected ancestry; do not lock or load the entire location catalogue.
+async function validateParentHierarchy(parent, countryId, locationId = null) {
+  const visited = new Set(locationId == null ? [] : [Number(locationId)]);
+  while (parent) {
+    const id = Number(parent.id);
+    if (visited.has(id)) throw locationError('Location hierarchy cannot contain a parent cycle.');
+    visited.add(id);
+    if (Number(parent.country_id) !== Number(countryId)) {
+      throw locationError('Parent locations must belong to the same country.');
+    }
+    if (parent.parent_location_id == null) break;
+    parent = await Locations.findByPk(parent.parent_location_id);
+    if (!parent) throw locationError('An ancestor location was not found.');
+  }
+}
 
 /**
  * GET /api/admin/locations
@@ -111,6 +135,7 @@ router.get(
           'country_id',
           'location_type',
           'parent_location_id',
+          'time_zone',
         ],
         include: [
           {
@@ -175,6 +200,7 @@ router.post(
       country_id,
       location_type,
       parent_location_id,
+      time_zone,
     } = req.body;
 
     try {
@@ -195,6 +221,12 @@ router.post(
       if (!allowedLocationTypes.includes(location_type)) {
         return res.status(400).json({
           message: 'Invalid location type.',
+        });
+      }
+
+      if (!isValidLocationTimeZone(time_zone)) {
+        return res.status(400).json({
+          message: 'A valid IANA time_zone is required when creating a location.',
         });
       }
 
@@ -230,6 +262,8 @@ router.post(
               'Parent location must belong to the same country.',
           });
         }
+
+        await validateParentHierarchy(parentLocation, country_id);
       }
 
       // Prevent duplicate standardized locations.
@@ -257,6 +291,7 @@ router.post(
         parent_location_id: parent_location_id
           ? Number(parent_location_id)
           : null,
+        time_zone,
       });
 
       return res.status(201).json({
@@ -265,6 +300,8 @@ router.post(
       });
     } catch (err) {
       console.error('Create location error:', err);
+
+      if (err.status === 400) return res.status(400).json({ message: err.message });
 
       return res.status(500).json({
         message: 'Failed to create location.',
@@ -291,6 +328,7 @@ router.put(
       country_id,
       location_type,
       parent_location_id,
+      time_zone,
     } = req.body;
 
     try {
@@ -328,6 +366,14 @@ router.put(
         return res.status(404).json({
           message: 'Location not found.',
         });
+      }
+
+      // Null remains valid for legacy records, including an unchanged null in a
+      // full update payload. Configured timezones can only be replaced by IANA IDs.
+      if (time_zone !== undefined &&
+          !(time_zone === null && location.time_zone == null) &&
+          !isValidLocationTimeZone(time_zone)) {
+        return res.status(400).json({ message: 'time_zone must be a valid IANA timezone identifier.' });
       }
 
       const country = await Countries.findByPk(country_id);
@@ -369,6 +415,20 @@ router.put(
               'Parent location must belong to the same country.',
           });
         }
+
+        await validateParentHierarchy(parentLocation, country_id, locationId);
+      }
+
+      if (Number(location.country_id) !== Number(country_id)) {
+        const inconsistentChildren = await Locations.count({
+          where: {
+            parent_location_id: locationId,
+            country_id: { [Op.ne]: Number(country_id) },
+          },
+        });
+        if (inconsistentChildren > 0) {
+          return res.status(400).json({ message: 'Country cannot differ from existing child locations.' });
+        }
       }
 
       const duplicateLocation = await Locations.findOne({
@@ -390,13 +450,15 @@ router.put(
         });
       }
 
-      await location.update({
+      const updates = {
         name: name.trim(),
         country_id: Number(country_id),
         location_type,
         parent_location_id:
           normalizedParentLocationId,
-      });
+      };
+      if (time_zone !== undefined) updates.time_zone = time_zone;
+      await location.update(updates);
 
       return res.status(200).json({
         message: 'Location updated successfully.',
@@ -404,6 +466,8 @@ router.put(
       });
     } catch (err) {
       console.error('Update location error:', err);
+
+      if (err.status === 400) return res.status(400).json({ message: err.message });
 
       return res.status(500).json({
         message: 'Failed to update location.',
