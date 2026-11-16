@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { Op } = require('sequelize');
+const { Op, Transaction } = require('sequelize');
 const {
   Classes,
   Programs,
@@ -7,6 +7,8 @@ const {
   Locations,
   Users,
   ClassEnrollments,
+  ExamSessions,
+  Credentials,
   ClassEnrollmentSpecializations,
   Specializations,
   AdminPermissions,
@@ -426,10 +428,12 @@ router.put(
     ROLES.INSTRUCTOR
   ),
   async (req, res) => {
+    let reassigningOrganization = false;
     try {
       const { classId } = req.params;
 
       const {
+        organization_id,
         program_id,
         location_id,
         name,
@@ -489,6 +493,19 @@ router.put(
         });
       }
 
+      const requestedOrganizationId = Number(organization_id);
+      reassigningOrganization = organization_id !== undefined &&
+        requestedOrganizationId !== Number(classRecord.organization_id);
+      if (reassigningOrganization && req.user.roleId !== ROLES.SUPER_ADMIN) {
+        return res.status(403).json({ message: 'Only Super Admins can change a class organization.' });
+      }
+      if (organization_id !== undefined && (
+        !['number', 'string'].includes(typeof organization_id) ||
+        !Number.isSafeInteger(requestedOrganizationId) || requestedOrganizationId <= 0
+      )) {
+        return res.status(400).json({ message: 'Valid organization ID is required.' });
+      }
+
       // Validate program if it is being changed.
       if (program_id !== undefined) {
         const program = await Programs.findByPk(program_id);
@@ -546,41 +563,28 @@ router.put(
         });
       }
 
-      // Determine the resulting dates so partial updates
-      // can still be validated correctly.
-      const resultingStartDate =
-        start_date !== undefined
-          ? start_date
-          : classRecord.start_date;
+      // Resolve omitted dates against the row used for the actual update.
+      function validateDates(currentClass) {
+        const resultingStartDate = start_date !== undefined ? start_date : currentClass.start_date;
+        const resultingEndDate = end_date !== undefined ? end_date : currentClass.end_date;
+        const resultingEnrollmentDeadline = enrollment_deadline !== undefined
+          ? enrollment_deadline : currentClass.enrollment_deadline;
 
-      const resultingEndDate =
-        end_date !== undefined
-          ? end_date
-          : classRecord.end_date;
-
-      if (
-        resultingStartDate &&
-        resultingEndDate &&
-        new Date(resultingEndDate) < new Date(resultingStartDate)
-      ) {
-        return res.status(400).json({
-          message: 'End date cannot be before start date.',
-        });
+        if (resultingStartDate && resultingEndDate &&
+            new Date(resultingEndDate) < new Date(resultingStartDate)) {
+          return 'End date cannot be before start date.';
+        }
+        if (resultingEnrollmentDeadline && resultingEndDate &&
+            new Date(resultingEnrollmentDeadline) > new Date(resultingEndDate)) {
+          return 'Enrollment deadline cannot be after class end date.';
+        }
+        return null;
       }
 
-      const resultingEnrollmentDeadline =
-        enrollment_deadline !== undefined
-          ? enrollment_deadline
-          : classRecord.enrollment_deadline;
-
-      if (
-        resultingEnrollmentDeadline &&
-        resultingEndDate &&
-        new Date(resultingEnrollmentDeadline) > new Date(resultingEndDate)
-      ) {
-        return res.status(400).json({
-          message: 'Enrollment deadline cannot be after class end date.',
-        });
+      // Reassignments validate after locking; the initial read may be stale.
+      if (!reassigningOrganization) {
+        const dateError = validateDates(classRecord);
+        if (dateError) return res.status(400).json({ message: dateError });
       }
 
       // Build only the fields supplied by the request.
@@ -626,7 +630,55 @@ router.put(
         updates.status = status;
       }
 
-      await classRecord.update(updates);
+      if (reassigningOrganization) {
+        // Match draft deletion's target-row locking convention. FK checks block
+        // new dependents while this lock is held; never move or delete them.
+        const conflict = await Classes.sequelize.transaction(
+          { isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED },
+          async transaction => {
+            const lockedClass = await Classes.findByPk(classId, {
+              transaction,
+              lock: transaction.LOCK.UPDATE,
+            });
+            if (!lockedClass) return { status: 404, message: 'Class not found.' };
+
+            const dateError = validateDates(lockedClass);
+            if (dateError) return { status: 400, message: dateError };
+
+            // A concurrent reassignment may already have reached this destination.
+            if (Number(lockedClass.organization_id) !== requestedOrganizationId) {
+              if (lockedClass.status !== 'draft') {
+                return { status: 409, message: 'Only draft classes can change organization.' };
+              }
+              const dependencies = [
+                [ClassEnrollments, 'student enrollments'],
+                [Classes.associations.exams.through.model, 'exam assignments'],
+                [ExamSessions, 'exam sessions'],
+                [Credentials, 'credentials'],
+              ];
+              for (const [model, label] of dependencies) {
+                const dependent = await model.findOne({
+                  attributes: ['class_id'],
+                  where: { class_id: lockedClass.id },
+                  transaction,
+                });
+                if (dependent) {
+                  return { status: 409, message: `Class organization cannot be changed because it has ${label}.` };
+                }
+              }
+              const destination = await Organizations.findByPk(requestedOrganizationId, { transaction });
+              if (!destination) return { status: 404, message: 'Destination organization not found.' };
+              await lockedClass.update({ ...updates, organization_id: requestedOrganizationId }, { transaction });
+            } else {
+              await lockedClass.update(updates, { transaction });
+            }
+            return null;
+          }
+        );
+        if (conflict) return res.status(conflict.status).json({ message: conflict.message });
+      } else {
+        await classRecord.update(updates);
+      }
 
       // Return the updated class with the same related
       // information used by the other class routes.
@@ -664,9 +716,79 @@ router.put(
     } catch (err) {
       console.error('Update class error:', err);
 
+      if (reassigningOrganization && err.name === 'SequelizeUniqueConstraintError') {
+        return res.status(409).json({ message: 'The destination organization already has a class with this name.' });
+      }
+      if (reassigningOrganization && err.name === 'SequelizeForeignKeyConstraintError') {
+        return res.status(409).json({ message: 'Class organization could not be changed because related records changed.' });
+      }
+
       return res.status(500).json({
         message: err.message,
       });
+    }
+  }
+);
+
+// InnoDB foreign-key checks take a shared lock on the parent class row. Holding
+// its exclusive lock blocks new dependents and status changes until commit.
+// READ COMMITTED gives each dependency check a fresh committed view, including
+// inserts that committed before we acquired the parent lock. Requires the four
+// declared class foreign keys to remain enabled; never rely on their cascades.
+router.delete(
+  '/:classId',
+  auth,
+  requireRoles(ROLES.SUPER_ADMIN),
+  async (req, res) => {
+    const classId = Number(req.params.classId);
+    if (!Number.isSafeInteger(classId) || classId <= 0) {
+      return res.status(400).json({ message: 'Valid class ID is required.' });
+    }
+
+    try {
+      const result = await Classes.sequelize.transaction(
+        { isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED },
+        async transaction => {
+          const classRecord = await Classes.findByPk(classId, {
+            attributes: ['id', 'status'],
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+          });
+          if (!classRecord) {
+            return { status: 404, message: 'Class not found.' };
+          }
+          if (classRecord.status !== 'draft') {
+            return { status: 409, message: 'Only draft classes can be deleted.' };
+          }
+
+          const dependencies = [
+            [ClassEnrollments, 'student enrollments'],
+            [Classes.associations.exams.through.model, 'exam assignments'],
+            [ExamSessions, 'exam sessions'],
+            [Credentials, 'credentials'],
+          ];
+          for (const [model, label] of dependencies) {
+            const dependent = await model.findOne({
+              attributes: ['class_id'],
+              where: { class_id: classId },
+              transaction,
+            });
+            if (dependent) {
+              return { status: 409, message: `Class cannot be deleted because it has ${label}.` };
+            }
+          }
+
+          await classRecord.destroy({ transaction });
+          return { status: 200, message: 'Empty draft class deleted successfully.' };
+        }
+      );
+      return res.status(result.status).json({ message: result.message });
+    } catch (err) {
+      if (err.name === 'SequelizeForeignKeyConstraintError') {
+        return res.status(409).json({ message: 'Class cannot be deleted because related records exist.' });
+      }
+      console.error('Delete draft class error:', err);
+      return res.status(500).json({ message: 'Failed to delete class.' });
     }
   }
 );
