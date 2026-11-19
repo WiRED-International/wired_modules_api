@@ -163,12 +163,12 @@ function shuffleArray(array) {
 
 /**
  * Shuffles exam questions and each question’s options.
- * Optionally returns the shuffle order for reproducibility.
+ * Includes explicit question and option presentation order.
  */
 function shuffleExamQuestions(questions, deepShuffle = true) {
   if (!Array.isArray(questions)) {
     console.warn(`⚠️ [shuffleExamQuestions] Expected an array, got:`, questions);
-    return { shuffledQuestions: [], questionOrder: [] };
+    return { shuffledQuestions: [] };
   }
 
   // Fisher-Yates shuffle
@@ -191,12 +191,11 @@ function shuffleExamQuestions(questions, deepShuffle = true) {
       question_type: q.question_type || 'single',
       question_text: q.question_text,
       options: shuffledOptions,
+      option_order: Object.keys(shuffledOptions || {}),
     };
   });
 
-  // Return both processed questions and ID order
-  const questionOrder = processed.map(q => q.id);
-  return { shuffledQuestions: processed, questionOrder };
+  return { shuffledQuestions: processed };
 }
 
 module.exports = {

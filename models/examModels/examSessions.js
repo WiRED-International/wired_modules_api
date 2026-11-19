@@ -48,6 +48,10 @@ ExamSessions.init(
         answers: {
             type: DataTypes.JSON
         },
+        questions_snapshot: {
+            type: DataTypes.JSON,
+            allowNull: true
+        },
         score: {
             type: DataTypes.FLOAT
         },

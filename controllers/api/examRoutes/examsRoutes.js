@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
+  Users,
   Exams,
   ExamQuestions,
   ExamSessions,
@@ -12,6 +13,7 @@ const auth = require("../../../middleware/auth");
 const ROLES = require("../../../utils/roles");
 const { Op } = require('sequelize');
 const { shuffleExamQuestions } = require("../../../utils/examUtils");
+const { isValidLearnerQuestionSnapshot } = require('../../../utils/learnerQuestionSnapshot');
 const {
   syncEnrolledClassesExamAccessForUser,
 } = require("../../../services/exams/syncClassExamAccess");
@@ -126,6 +128,68 @@ router.get('/assigned', auth, async (req, res) => {
   } catch (err) {
     console.error("❌ Error fetching assigned exam:", err);
     res.status(500).json({ message: "Failed to fetch assigned exam" });
+  }
+});
+
+// Recovery is read-only and intentionally independent of new-attempt eligibility.
+// Register before dynamic exam handlers; ownership comes only from the JWT.
+router.get('/:id/active-session', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+}, auth, async (req, res) => {
+  const examId = Number(req.params.id);
+  if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(examId) || examId > 2147483647) {
+    return res.status(400).json({ code: 'INVALID_EXAM_ID', message: 'Invalid exam ID' });
+  }
+  if (!Number.isSafeInteger(req.user?.id) || req.user.id <= 0) {
+    return res.status(401).json({ message: 'Invalid authenticated user' });
+  }
+
+  try {
+    const sessions = await ExamSessions.findAll({
+      where: { exam_id: examId, user_id: req.user.id, active: true, submitted_at: null },
+      attributes: ['id', 'exam_id', 'class_id', 'attempt_number', 'createdAt', 'questions_snapshot'],
+      limit: 2,
+    });
+    if (sessions.length === 0) {
+      return res.status(404).json({ message: 'Active exam session not found' });
+    }
+    if (sessions.length > 1) {
+      return res.status(409).json({
+        code: 'MULTIPLE_ACTIVE_SESSIONS', message: 'Multiple active exam sessions exist',
+      });
+    }
+    const session = sessions[0];
+    if (!isValidLearnerQuestionSnapshot(session.questions_snapshot)) {
+      return res.status(409).json({
+        code: 'ORIGINAL_QUESTIONS_UNAVAILABLE', message: 'Original exam questions are unavailable',
+      });
+    }
+    const exam = await Exams.findByPk(examId, {
+      attributes: ['id', 'title', 'available_from', 'available_until', 'duration_minutes'],
+    });
+    if (!exam) return res.status(404).json({ message: 'Exam not found' });
+
+    return res.json({
+      session_id: session.id,
+      exam_id: session.exam_id,
+      class_id: session.class_id,
+      attempt_number: session.attempt_number,
+      started_at: session.createdAt,
+      exam: {
+        id: exam.id,
+        title: exam.title,
+        available_from: exam.available_from,
+        available_until: exam.available_until,
+        duration_minutes: exam.duration_minutes,
+      },
+      questions: session.questions_snapshot.map(q => ({
+        id: q.id, order: q.order, question_type: q.question_type,
+        question_text: q.question_text, options: q.options, option_order: q.option_order,
+      })),
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to recover exam session' });
   }
 });
 
@@ -287,7 +351,7 @@ router.post('/:id/start-session', auth, async (req, res) => {
     }
 
     // Shuffle questions and their options
-    const { shuffledQuestions, questionOrder } = shuffleExamQuestions(examQuestions, true);
+    const { shuffledQuestions } = shuffleExamQuestions(examQuestions, true);
 
     const now = new Date();
     if (now < exam.available_from || now > exam.available_until) {
@@ -350,63 +414,68 @@ router.post('/:id/start-session', auth, async (req, res) => {
       class_id = enrollments[0].class_id;
     }
 
-    // 🔍 Check for existing active (unfinished) session
-    const activeSession = await ExamSessions.findOne({
-      where: {
-        exam_id,
+    // Access rows are not unique per user/exam. Lock the existing user PK so
+    // every start for this student shares one mutex, even during access backfill.
+    // No response is sent until the managed transaction has committed.
+    const outcome = await ExamSessions.sequelize.transaction(async transaction => {
+      const student = await Users.findByPk(user_id, {
+        attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE,
+      });
+      if (!student) return { status: 403, body: { message: 'Access not granted for this exam' } };
+      const lockedAccess = await ExamUserAccess.findOne({
+        where: { exam_id, user_id }, transaction,
+      });
+      if (!lockedAccess) return { status: 403, body: { message: 'Access not granted for this exam' } };
+
+      const activeSession = await ExamSessions.findOne({
+        where: { exam_id, user_id, active: true, submitted_at: null },
+        transaction,
+      });
+      if (activeSession) {
+        return { status: 403, body: {
+          message: 'You already have an active exam session. Please finish or submit it before starting a new one.',
+          session_id: activeSession.id,
+        } };
+      }
+
+      const attemptCount = await ExamSessions.count({ where: { user_id, exam_id }, transaction });
+      if (lockedAccess.max_attempts !== null && attemptCount >= lockedAccess.max_attempts) {
+        return { status: 403, body: {
+          message: `Maximum attempts (${lockedAccess.max_attempts}) reached for this exam.`,
+        } };
+      }
+
+      // A successful start must always produce a recoverable learner snapshot.
+      if (!isValidLearnerQuestionSnapshot(shuffledQuestions)) {
+        return { status: 409, body: {
+          code: 'INVALID_QUESTION_SNAPSHOT',
+          message: 'Exam questions are invalid; no exam session was created.',
+        } };
+      }
+
+      const session = await ExamSessions.create({
         user_id,
+        exam_id,
+        class_id,
+        attempt_number: attemptCount + 1,
+        created_at: now,
         active: true,
-        submitted_at: null,
-      },
+        questions_snapshot: shuffledQuestions,
+      }, { transaction });
+
+      return { status: 201, body: {
+        session_id: session.id,
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          available_from: exam.available_from,
+          available_until: exam.available_until,
+          duration_minutes: exam.duration_minutes
+        },
+        questions: session.questions_snapshot,
+      } };
     });
-
-    if (activeSession) {
-      return res.status(403).json({
-        message: 'You already have an active exam session. Please finish or submit it before starting a new one.',
-        session_id: activeSession.id,
-      });
-    }
-
-    // 🔍 Count past attempts
-    const attemptCount = await ExamSessions.count({ where: { user_id, exam_id } });
-
-    // Enforce max attempts
-    if (access.max_attempts !== null && attemptCount >= access.max_attempts) {
-      return res.status(403).json({
-        message: `Maximum attempts (${access.max_attempts}) reached for this exam.`,
-      });
-    }
-
-    // ✅ Create new session
-    const session = await ExamSessions.create({
-      user_id,
-      exam_id,
-      class_id,
-      attempt_number: attemptCount + 1,
-      created_at: now,
-      active: true,
-      shuffle_order: JSON.stringify(questionOrder),
-    });
-
-    console.log(
-      "🧩 Sending questions to client:",
-      examQuestions.map(q => ({
-        id: q.id,
-        type: q.question_type
-      }))
-    );
-
-    res.status(201).json({
-      session_id: session.id,
-      exam: {
-        id: exam.id,
-        title: exam.title,
-        available_from: exam.available_from,
-        available_until: exam.available_until,
-        duration_minutes: exam.duration_minutes
-      },
-      questions: shuffledQuestions,
-    });
+    return res.status(outcome.status).json(outcome.body);
   } catch (err) {
     console.error('❌ Error starting exam session:', err);
     return res.status(500).json({ message: 'Failed to start exam session', error: err.message });
