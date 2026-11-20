@@ -5,6 +5,7 @@ jest.mock('../models', () => ({
   ExamSessions: {
     findByPk: jest.fn(),
     getTableName: jest.fn(() => 'exam_sessions'),
+    sequelize: { transaction: jest.fn() },
   },
 }));
 jest.mock('../middleware/auth', () => (req, res, next) => {
@@ -29,9 +30,11 @@ describe('Exam submission server receipt timestamp', () => {
     updated_at: '2026-11-08T10:00:00.000Z',
   }];
   let update;
+  const transaction = { LOCK: { UPDATE: 'UPDATE' } };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    ExamSessions.sequelize.transaction.mockImplementation(callback => callback(transaction));
     // Freeze Date while leaving HTTP, scheduling, and request timeouts real.
     jest.useFakeTimers({
       now: receivedAt,
@@ -87,12 +90,12 @@ describe('Exam submission server receipt timestamp', () => {
       score: 85,
       submitted_at: receivedAt,
       active: false,
-    });
+    }, { transaction });
     expect(calculateScore).toHaveBeenCalledWith([{
       question_id: 1,
       selected_option_ids: ['A'],
       updated_at: answers[0].updated_at,
-    }], 70);
+    }], 70, { transaction });
     expect(issueCredential).toHaveBeenCalledWith({ userId: 101, classId: 12 });
     expect(res.body).toEqual({
       message: 'Exam submitted successfully',

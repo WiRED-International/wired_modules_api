@@ -7,12 +7,12 @@ const Exams = require('../models/examModels/exams');
  * - Supports correct_answers as 'a'|'b'|'c'|'d' OR as the option TEXT.
  * - Unanswered or invalid answers count as incorrect.
  */
-async function calculateScore(answers, exam_id) {
+async function calculateScore(answers, exam_id, { transaction } = {}) {
   try {
     const safeAnswers = Array.isArray(answers) ? answers : [];
 
     // 1️⃣ Load questions
-    const exam = await Exams.findByPk(exam_id);
+    const exam = await Exams.findByPk(exam_id, transaction ? { transaction } : undefined);
 
     if (!exam) {
       console.warn(`⚠️ [calculateScore] Exam not found for exam_id=${exam_id}`);
@@ -39,6 +39,7 @@ async function calculateScore(answers, exam_id) {
           'options'
         ],
         order: [['order', 'ASC']],
+        ...(transaction ? { transaction } : {}),
       });
 
     }
@@ -57,6 +58,7 @@ async function calculateScore(answers, exam_id) {
           'options'
         ],
         order: [['id', 'ASC']],
+        ...(transaction ? { transaction } : {}),
       });
 
     }

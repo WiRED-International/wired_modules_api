@@ -77,58 +77,73 @@ router.put('/:id/submit', auth, async (req, res) => {
     console.log('Session.id:', session?.id);
     console.log('Session.user_id:', session?.user_id);
 
-    if (!session) {
-      return res.status(404).json({ message: 'Session not found' });
-    }
+    // Preserve the existing missing-session fallback above. All finalization
+    // decisions use a fresh, locked read, never that preliminary lookup.
+    const sessionId = session ? session.id : id;
+    const outcome = await ExamSessions.sequelize.transaction(async transaction => {
+      const session = await ExamSessions.findByPk(sessionId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!session) {
+        return { status: 404, body: { message: 'Session not found' } };
+      }
 
-    // 3️⃣ Ensure session belongs to the authenticated user
-    if (session.user_id !== user_id) {
-      return res.status(403).json({ message: 'Access denied — session does not belong to user' });
-    }
+      // 3️⃣ Ensure session belongs to the authenticated user
+      if (session.user_id !== user_id) {
+        return { status: 403, body: { message: 'Access denied — session does not belong to user' } };
+      }
 
-    // 4️⃣ Prevent double submissions
-    if (session.submitted_at) {
-      return res.status(400).json({ message: 'Exam already submitted' });
-    }
+      // 4️⃣ Prevent double submissions
+      if (session.submitted_at) {
+        return { status: 400, body: { message: 'Exam already submitted' } };
+      }
 
-    // 5️⃣ Ensure answers exist
-    if (!Array.isArray(answers) || answers.length === 0) {
-      return res.status(400).json({ message: 'Answers missing or invalid format' });
-    }
+      // 5️⃣ Ensure answers exist
+      if (!Array.isArray(answers) || answers.length === 0) {
+        return { status: 400, body: { message: 'Answers missing or invalid format' } };
+      }
 
-    // ✅ 6️⃣ Normalize answers for both single and multiple formats
-    console.log('🧾 Raw answers from client:', JSON.stringify(answers, null, 2));
+      // ✅ 6️⃣ Normalize answers for both single and multiple formats
+      console.log('🧾 Raw answers from client:', JSON.stringify(answers, null, 2));
 
-    const normalizedAnswers = answers.map((a) => {
-      const selected = Array.isArray(a.selected_option_ids)
-        ? a.selected_option_ids
-        : Array.isArray(a.selected_options)
-        ? a.selected_options
-        : a.selected_option
-        ? [a.selected_option]
-        : a.selected_option_id
-        ? [a.selected_option_id]
-        : [];
+      const normalizedAnswers = answers.map((a) => {
+        const selected = Array.isArray(a.selected_option_ids)
+          ? a.selected_option_ids
+          : Array.isArray(a.selected_options)
+          ? a.selected_options
+          : a.selected_option
+          ? [a.selected_option]
+          : a.selected_option_id
+          ? [a.selected_option_id]
+          : [];
 
-      return {
-        question_id: a.question_id,
-        selected_option_ids: selected, // unified format for backend grading
-        updated_at: a.updated_at || new Date().toISOString(),
-      };
+        return {
+          question_id: a.question_id,
+          selected_option_ids: selected, // unified format for backend grading
+          updated_at: a.updated_at || new Date().toISOString(),
+        };
+      });
+
+      console.log('🧠 Normalized answers:', JSON.stringify(normalizedAnswers, null, 2));
+
+      // ✅ 7️⃣ Calculate score with normalized answers
+      const { score, correctCount, total } = await calculateScore(normalizedAnswers, session.exam_id, { transaction });
+
+      // 7️⃣ Update the session
+      await session.update({
+        answers,
+        score,
+        submitted_at: receivedAt,
+        active: false,
+      }, { transaction });
+
+      return { session, score, correctCount, total };
     });
-
-    console.log('🧠 Normalized answers:', JSON.stringify(normalizedAnswers, null, 2));
-
-    // ✅ 7️⃣ Calculate score with normalized answers
-    const { score, correctCount, total } = await calculateScore(normalizedAnswers, session.exam_id);
-
-    // 7️⃣ Update the session
-    await session.update({
-      answers,
-      score,
-      submitted_at: receivedAt,
-      active: false,
-    });
+    // Managed transactions resolve only after commit and release the row lock.
+    if (outcome.status) return res.status(outcome.status).json(outcome.body);
+    const { score, correctCount, total } = outcome;
+    session = outcome.session;
 
     console.log(`✅ Exam session ${session.id} submitted successfully.`);
 

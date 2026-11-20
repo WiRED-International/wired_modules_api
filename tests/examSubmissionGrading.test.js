@@ -2,7 +2,8 @@ const express = require('express');
 const request = require('supertest');
 
 jest.mock('../models', () => ({
-  ExamSessions: { findByPk: jest.fn(), getTableName: () => 'exam_sessions' },
+  ExamSessions: { findByPk: jest.fn(), getTableName: () => 'exam_sessions',
+    sequelize: { transaction: jest.fn() } },
 }));
 jest.mock('../models/examModels/exams', () => ({ findByPk: jest.fn() }));
 jest.mock('../models/examModels/examQuestions', () => ({ findAll: jest.fn() }));
@@ -20,9 +21,11 @@ app.use('/exam-sessions', require('../controllers/api/examRoutes/examSessionsRou
 const answers = [{ question_id: 1, selected_option_ids: ['b'] }];
 const submit = () => request(app).put('/exam-sessions/500/submit').send({ answers });
 let session;
+const transaction = { LOCK: { UPDATE: 'UPDATE' } };
 
 beforeEach(() => {
   jest.resetAllMocks();
+  ExamSessions.sequelize.transaction.mockImplementation(callback => callback(transaction));
   session = { id: 500, user_id: 101, exam_id: 7, class_id: 12,
     answers: null, score: null, submitted_at: null, active: true, update: jest.fn() };
   ExamSessions.findByPk.mockResolvedValue(session);
@@ -53,7 +56,7 @@ test('legitimate zero still persists and acknowledges the existing contract', as
   expect(response.status).toBe(200);
   expect(response.body).toEqual({ message: 'Exam submitted successfully', score: '0.00',
     correct_answers: 0, total_questions: 1, resolved_session_id: 500 });
-  expect(session.update).toHaveBeenCalledWith({ answers, score: 0, submitted_at: expect.any(Date), active: false });
+  expect(session.update).toHaveBeenCalledWith({ answers, score: 0, submitted_at: expect.any(Date), active: false }, { transaction });
   expect(issueCredential).not.toHaveBeenCalled();
 });
 

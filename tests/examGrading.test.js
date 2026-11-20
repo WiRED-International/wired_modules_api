@@ -60,6 +60,13 @@ describe.each([false, true])('grading (template=%s)', template => {
     await expect(calculateScore([], 7)).rejects.toMatchObject({ code: 'EXAM_GRADING_FAILED' });
   });
 
+  test('uses the submission transaction for exam and grading-source reads', async () => {
+    const transaction = { id: 'submission-transaction' };
+    await calculateScore([], 7, { transaction });
+    expect(Exams.findByPk).toHaveBeenCalledWith(7, { transaction });
+    expect(source.findAll).toHaveBeenCalledWith(expect.objectContaining({ transaction }));
+  });
+
   test.each([[], null, undefined].map(rows => ({ rows })))('missing grading source fails: $rows', async ({ rows }) => {
     source.findAll.mockResolvedValue(rows);
     await expect(calculateScore([], 7)).rejects.toMatchObject({ code: 'EXAM_GRADING_FAILED' });
