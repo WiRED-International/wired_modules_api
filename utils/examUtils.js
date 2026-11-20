@@ -16,7 +16,7 @@ async function calculateScore(answers, exam_id) {
 
     if (!exam) {
       console.warn(`⚠️ [calculateScore] Exam not found for exam_id=${exam_id}`);
-      return { score: 0, correctCount: 0, total: 0 };
+      throw new Error('Exam grading source is missing');
     }
 
     let examQuestions = [];
@@ -61,10 +61,13 @@ async function calculateScore(answers, exam_id) {
 
     }
 
+    if (!Array.isArray(examQuestions)) {
+      throw new Error('Invalid exam grading source');
+    }
     const total = examQuestions.length;
     if (total === 0) {
       console.warn(`⚠️ [calculateScore] No questions found for exam_id=${exam_id}`);
-      return { score: 0, correctCount: 0, total: 0 };
+      throw new Error('Exam grading source has no questions');
     }
 
     // 2️⃣ Build correct answers map
@@ -77,15 +80,34 @@ async function calculateScore(answers, exam_id) {
 
       let correctKeys = [];
 
+      // A server-side key must be usable for every question, including those
+      // the learner left unanswered. Never turn corrupt grading data into a miss.
+      const rawKeys = Array.isArray(ca) ? ca : typeof ca === 'string' ? [ca] : [];
+      if (rawKeys.length === 0 || rawKeys.some(key =>
+        !((typeof key === 'string' && key.trim()) ||
+          (typeof key === 'number' && Number.isFinite(key))))) {
+        throw new Error('Missing or invalid exam answer key');
+      }
+
       if (Array.isArray(ca)) {
         correctKeys = ca.map(k => String(k).trim().toLowerCase());
       } else if (typeof ca === 'string') {
         correctKeys = [String(ca).trim().toLowerCase()];
       }
 
-      if (correctKeys.length > 0) {
-        correctMap.set(qid, { type: qtype, keys: correctKeys });
+      // Existing exams may store option IDs or option text as their keys.
+      const options = q.options;
+      if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new Error('Invalid exam options');
       }
+      const usableKeys = new Set([
+        ...Object.keys(options),
+        ...Object.values(options).filter(value => typeof value === 'string'),
+      ].map(value => value.trim().toLowerCase()));
+      if (!correctKeys.every(key => usableKeys.has(key))) {
+        throw new Error('Exam answer key does not match its options');
+      }
+      correctMap.set(qid, { type: qtype, keys: correctKeys });
     }
 
     // 3️⃣ Build user answers map
@@ -144,7 +166,9 @@ async function calculateScore(answers, exam_id) {
     return { score, correctCount, total };
   } catch (err) {
     console.error('❌ Error calculating score:', err);
-    return { score: 0, correctCount: 0, total: 0 };
+    const gradingError = new Error('Exam grading failed', { cause: err });
+    gradingError.code = 'EXAM_GRADING_FAILED';
+    throw gradingError;
   }
 }
 

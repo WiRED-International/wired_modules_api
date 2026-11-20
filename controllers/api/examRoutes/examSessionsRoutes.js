@@ -159,6 +159,12 @@ router.put('/:id/submit', auth, async (req, res) => {
 
   } catch (err) {
     console.error('❌ Error submitting exam:', err);
+    if (err.code === 'EXAM_GRADING_FAILED') {
+      return res.status(500).json({
+        code: 'EXAM_GRADING_FAILED',
+        message: 'Exam grading failed',
+      });
+    }
     res.status(500).json({ message: 'Error submitting exam', error: err.message });
   }
 });
