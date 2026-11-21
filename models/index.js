@@ -25,6 +25,7 @@ const Exams = require('./examModels/exams');
 const ExamQuestions = require('./examModels/examQuestions');
 const ExamTemplates = require('./examModels/examTemplates');
 const ExamTemplateQuestions = require('./examModels/examTemplateQuestions');
+const ExamTemplateImports = require('./examModels/examTemplateImports');
 const ExamSessions = require('./examModels/examSessions');
 const ExamUserAccess = require('./examModels/examUserAccess');
 
@@ -473,6 +474,7 @@ module.exports = {
   ExamQuestions,
   ExamTemplates,
   ExamTemplateQuestions,
+  ExamTemplateImports,
   ExamSessions,
   ExamUserAccess,
   CmeCertificates,

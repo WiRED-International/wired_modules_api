@@ -5,5 +5,5 @@ build
 coverage    
 .DS_Store
 yarn-error.log    
-package-lock.json    
+/tests/fixtures/Exam Template Example.docx
 test_csv_files       

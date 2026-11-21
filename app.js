@@ -5,7 +5,7 @@ const auth = require('./middleware/auth');
 const path = require("path");
 const routes = require('./controllers/api/index');
 
-app.use(express.json());
+app.use(require('./middleware/jsonBodyParser'));
 app.use(express.urlencoded({ extended: true }));
 
 // Optional request logger (uncomment if needed)

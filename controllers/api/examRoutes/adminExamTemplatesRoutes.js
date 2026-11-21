@@ -3,6 +3,12 @@ const router = require('express').Router();
 const auth = require("../../../middleware/auth");
 const isAdmin = require('../../../middleware/isAdmin');
 const isSuperAdmin = require("../../../middleware/isSuperAdmin");
+const multer = require('multer');
+const { parseDocxExamTemplate, DocxParseError } = require('../../../services/exams/parseDocxExamTemplate');
+const { LIMITS } = require('../../../services/exams/docxArchive');
+const saveExamTemplateImport = require('../../../services/exams/saveExamTemplateImport');
+const { TemplateImportError } = require('../../../services/exams/validateExamTemplateImport');
+const { parseTemplateImportJson } = require('../../../middleware/jsonBodyParser');
 
 const {
   ExamTemplates,
@@ -41,6 +47,85 @@ function validateExamType(examType, program) {
 // =====================================================
 // TEMPLATE ROUTES
 // =====================================================
+
+const previewUpload = multer({
+  storage: multer.memoryStorage(),
+  // Busboy signals its limit at equality. Allow one sentinel byte, then check
+  // the buffer below so the parser's exact 10 MiB maximum remains inclusive.
+  limits: { fileSize: LIMITS.inputBytes + 1, files: 1, fields: 0, parts: 2, headerPairs: 100 },
+  fileFilter: (_req, file, callback) => {
+    const allowedMimeTypes = [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/octet-stream',
+      'application/zip',
+    ];
+    if (!/\.docx$/i.test(file.originalname) || !allowedMimeTypes.includes(file.mimetype)) {
+      const error = new Error('Invalid DOCX upload');
+      error.code = 'INVALID_DOCX_UPLOAD';
+      return callback(error);
+    }
+    callback(null, true);
+  },
+}).single('file');
+
+// Parse/preview only. Authorization runs before buffering or interpreting uploads.
+router.post('/templates/import/preview', auth, isSuperAdmin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.is('multipart/form-data')) {
+    return res.status(400).json({ code: 'INVALID_UPLOAD', message: 'Use multipart/form-data with one DOCX file in the file field.' });
+  }
+  previewUpload(req, res, async uploadError => {
+    if (uploadError) {
+      if (uploadError.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ code: 'DOCX_LIMIT_EXCEEDED', message: 'DOCX uploads must not exceed 10 MiB.' });
+      }
+      return res.status(400).json({ code: 'INVALID_UPLOAD', message: 'Upload one .docx file in the file field, with no additional files or fields.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ code: 'MISSING_FILE', message: 'A DOCX file is required in the file field.' });
+    }
+    if (req.file.buffer.length > LIMITS.inputBytes) {
+      return res.status(413).json({ code: 'DOCX_LIMIT_EXCEEDED', message: 'DOCX uploads must not exceed 10 MiB.' });
+    }
+    try {
+      // Extension/MIME checks are only a first filter. The parser validates the
+      // actual ZIP, document content type and OOXML structure without writes.
+      const preview = await parseDocxExamTemplate(req.file.buffer);
+      return res.status(200).json(preview);
+    } catch (error) {
+      if (error instanceof DocxParseError) {
+        const messages = {
+          INVALID_DOCX: 'The file is not a valid DOCX document.',
+          UNSUPPORTED_DOCX: 'The DOCX document uses an unsupported format or feature.',
+          UNSAFE_XML: 'The DOCX document contains unsupported XML declarations.',
+          DOCX_LIMIT_EXCEEDED: 'The document exceeds DOCX processing limits.',
+        };
+        if (Object.hasOwn(messages, error.code)) {
+          return res.status(error.code === 'DOCX_LIMIT_EXCEEDED' ? 413 : 400)
+            .json({ code: error.code, message: messages[error.code] });
+        }
+      }
+      return res.status(500).json({ code: 'DOCX_PREVIEW_FAILED', message: 'Unable to preview the exam template.' });
+    }
+  });
+});
+
+router.post('/templates/import/save', auth, isSuperAdmin, parseTemplateImportJson, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.is('application/json')) {
+    return res.status(400).json({ code: 'INVALID_TEMPLATE_IMPORT', message: 'Use application/json for the reviewed template payload.' });
+  }
+  try {
+    const saved = await saveExamTemplateImport(req.body, req.user.id);
+    return res.status(saved.replayed ? 200 : 201).json(saved);
+  } catch (error) {
+    if (error instanceof TemplateImportError) {
+      return res.status(error.status).json({ code: error.code, message: error.message,
+        ...(error.errors.length ? { errors: error.errors } : {}) });
+    }
+    return res.status(500).json({ code: 'TEMPLATE_IMPORT_FAILED', message: 'Unable to save the exam template. Retry with the same idempotency key.' });
+  }
+});
 
 router.get('/templates', auth, isSuperAdmin, async (req, res) => {
   try {
