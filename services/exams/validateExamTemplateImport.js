@@ -39,8 +39,8 @@ function validateExamTemplateImport(body) {
   const program = text(body.program, 'program', 1020);
   if (Array.from(program).length > 255) fail('program', 'Must not exceed 255 characters.');
   const exam_type = body.exam_type;
-  if (!['general', ...Object.keys(TYPE_PROGRAMS)].includes(exam_type)) fail('exam_type', 'A supported exam type is required.');
-  else if (exam_type !== 'general' && TYPE_PROGRAMS[exam_type] !== program) fail('program', 'Program does not match the selected exam type.');
+  if (!['general', 'practice', ...Object.keys(TYPE_PROGRAMS)].includes(exam_type)) fail('exam_type', 'A supported exam type is required.');
+  else if (TYPE_PROGRAMS[exam_type] && TYPE_PROGRAMS[exam_type] !== program) fail('program', 'Program does not match the selected exam type.');
   if (typeof body.idempotency_key !== 'string' || !UUID.test(body.idempotency_key)) fail('idempotency_key', 'A client-generated UUID v4 is required.');
   if (!Array.isArray(body.questions) || !body.questions.length || body.questions.length > MAX_QUESTIONS) {
     fail('questions', `Provide between 1 and ${MAX_QUESTIONS} questions.`);

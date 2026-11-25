@@ -5,9 +5,9 @@ const cron = require('node-cron');
 const sendCmeReminderJob = require('./services/email/sendCmeReminderJob');
 const completeExpiredClassesJob = require('./services/classes/completeExpiredClassesJob');
 
-sequelize.sync({ force: false })
+sequelize.authenticate()
   .then(() => {
-    console.log('Database synced');
+    console.log('Database authenticated');
 
     app.listen(port, () => {
       console.log(`Now listening on: http://localhost:${port}`);
@@ -32,7 +32,7 @@ sequelize.sync({ force: false })
     });
   })
   .catch((err) => {
-    console.error('Unable to sync database: ', err);
+    console.error('Unable to authenticate database: ', err);
   });
 
 

@@ -25,6 +25,7 @@ const EXAM_TYPE_PROGRAMS = {
 
 const VALID_EXAM_TYPES = [
   'general',
+  'practice',
   'basic_qualifying',
   'act_final',
   'specialization_final',

@@ -7,6 +7,10 @@ const Sequelize = require('sequelize');
 const getCountryCode = require('../../../utils/getCountryCode');
 const { Parser } = require('json2csv');
 const  {formatDate, formatTime}  = require('../../../utils/formatDate');
+const eventIdentity = require('../../../services/downloadEventIdentity');
+
+// Reporting routes must precede the legacy /:id handler.
+router.use('/report', require('./downloadReportsRoutes'));
 
 // Get all downloads
 router.get('/', auth, isSuperAdmin, async (req, res) => {
@@ -183,27 +187,41 @@ router.get('/:id', auth, isSuperAdmin, async (req, res) => {
 //Create a new download
 router.post('/', async (req, res) => {
     try {
-        const { module_id, package_id, user_id, latitude, longitude } = req.body;
-        let { country_id, country_code } = req.body;
+        const identity = eventIdentity.identify(req.body);
+        if (identity) {
+            const previous = await eventIdentity.accepted(identity);
+            if (previous) return res.status(200).json(eventIdentity.response(previous));
+        }
+        const submitted = identity ? eventIdentity.canonicalize(req.body) : req.body;
+        const { module_id, package_id, user_id } = submitted;
+        let { latitude, longitude, country_id, country_code } = submitted;
 
-        if (!country_code) {
-            country_code = await getCountryCode(req.body.latitude, req.body.longitude);
+        const locationAbsent = [latitude, longitude, country_id, country_code]
+            .every(value => value === undefined || value === null);
+        if (locationAbsent) {
+            // Unknown geography is supported by the nullable columns; no enrichment needed.
+            latitude = longitude = country_id = country_code = null;
+        } else {
             if (!country_code) {
-                country_code = null
+                country_code = await getCountryCode(latitude, longitude);
+                if (!country_code) {
+                    country_code = null
+                }
+            }
+            if (identity) country_code = eventIdentity.countryCode(country_code);
+            if (!country_id) {
+                const country = await Countries.findOne({ where: { code: country_code } })
+                if (!country) {
+                    country_id = null;
+                } else {
+                    country_id = country.id;
+                }
             }
         }
-        if (!country_id) {
-            const country = await Countries.findOne({ where: { code: country_code } })
-            if (!country) {
-                country_id = null;
-            } else {
-                country_id = country.id;
-            }
-        }
 
 
 
-        const newDownload = await Downloads.create({
+        const values = {
             module_id,
             package_id,
             user_id,
@@ -211,10 +229,16 @@ router.post('/', async (req, res) => {
             longitude,
             country_code,
             country_id: country_id,
-        })
+        };
+        const newDownload = identity
+            ? await eventIdentity.insert(values, identity)
+            : await Downloads.create(values);
 
-        res.status(200).json(newDownload);
+        res.status(200).json(identity ? eventIdentity.response(newDownload) : newDownload);
     } catch (err) {
+        if (err.status === 400 || err.status === 409) {
+            return res.status(err.status).json({ message: err.message });
+        }
         console.log(err);
         res.status(500).json(err);
     }

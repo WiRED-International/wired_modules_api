@@ -88,7 +88,7 @@ test.each([null, [], 1])('rejects non-object payload %j before a transaction', a
   expect(ExamTemplates.sequelize.transaction).not.toHaveBeenCalled();
 });
 
-test.each([['ACT', 'act_final'], ['Specialization', 'specialization_final'], ['Custom program', 'general']])
+test.each([['ACT', 'act_final'], ['Specialization', 'specialization_final'], ['Custom program', 'general'], ['Basic Training', 'practice'], ['ACT', 'practice'], ['Specialization', 'practice'], ['Custom program', 'practice']])
 ('preserves the existing %s / %s mapping', async (program, exam_type) => {
   const response = await post({ ...payload(), program, exam_type });
   expect(response.status).toBe(201);

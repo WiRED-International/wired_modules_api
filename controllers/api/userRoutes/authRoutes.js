@@ -11,6 +11,7 @@ const {
   sendPasswordResetEmail,
 } = require("../../../services/email");
 
+const normalizeEmail = require('../../../utils/normalizeEmail');
 const secret = process.env.SECRET;
 
 router.post('/register', async (req, res) => {
@@ -125,7 +126,7 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   const { email, password } = req.body; // Add "context" to the request body to detect if the request is coming from the general app or the admin dashboard
   try {
-    const user = await Users.findOne({ where: { email } });
+    const user = await Users.findOne({ where: { email: normalizeEmail(email) } });
     if (!user) {
       return res.status(400).json({ message: 'Invalid username or password' });
     }
@@ -179,7 +180,7 @@ router.post('/forgot-password', async (req, res) => {
   const { email } = req.body;
 
   try {
-    const normalizedEmail = email?.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail) {
       return res.status(400).json({

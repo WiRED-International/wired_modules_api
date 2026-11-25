@@ -16,7 +16,8 @@ const {
 const auth = require("../../../middleware/auth");
 const isAdmin = require("../../../middleware/isAdmin");
 const { buildUserQueryFilters } = require("../../../middleware/accessControl");
-const { Op, Sequelize } = require("sequelize");
+const { Op, Sequelize, UniqueConstraintError } = require("sequelize");
+const normalizeEmail = require("../../../utils/normalizeEmail");
 const ROLES = require("../../../utils/roles")
 const calculateCmeCreditsBulk = require("../../../services/certificates/calculateCmeCreditsBulk");
 const calculateCmeCredits = require("../../../services/certificates/calculateCmeCredits");
@@ -1047,16 +1048,11 @@ router.put("/:id", auth, isAdmin, async (req, res) => {
       updatedData.role_id = parsedRoleId;
     }
 
-    //update specializations if provided
-    // this is done separately because specializations is a many-to-many relationship and cannot be updated like a normal field
-    if (userRoleId === ROLES.SUPER_ADMIN && updatedData.specialization_ids !== undefined) {
-      if (!Array.isArray(updatedData.specialization_ids)) {
-        return res.status(400).json({ message: "Specializations must be an array of specialization IDs" });
-      }
-      // set the specializations
-      await targetUser.setSpecializations(updatedData.specialization_ids);
-      // remove specializations from updatedData to prevent trying to update a non-existent field
-      delete updatedData.specialization_ids;
+    // Validate relationship input before applying any changes.
+    const specializationIds = userRoleId === ROLES.SUPER_ADMIN
+      ? updatedData.specialization_ids : undefined;
+    if (specializationIds !== undefined && !Array.isArray(specializationIds)) {
+      return res.status(400).json({ message: "Specializations must be an array of specialization IDs" });
     }
 
     // First: Validate allowed update fields
@@ -1079,7 +1075,7 @@ router.put("/:id", auth, isAdmin, async (req, res) => {
     }
 
     // No valid fields provided, return 400 before any access control checks
-    if (Object.keys(filteredUpdates).length === 0) {
+    if (Object.keys(filteredUpdates).length === 0 && specializationIds === undefined) {
       return res.status(400).json({ message: "No valid updates provided" });
     }
 
@@ -1106,8 +1102,36 @@ router.put("/:id", auth, isAdmin, async (req, res) => {
       }
     }
 
-    // Perform the update
-    await targetUser.update(filteredUpdates);
+    // Validate only supplied profile fields; unrelated edits remain partial updates.
+    const errors = {};
+    for (const field of ["first_name", "last_name", "email"]) {
+      if (!Object.prototype.hasOwnProperty.call(filteredUpdates, field)) continue;
+      const value = filteredUpdates[field];
+      if (typeof value !== "string" || !value.trim() || Array.from(value.trim()).length > 255) {
+        errors[field] = `${field} must be nonempty text of at most 255 characters.`;
+        continue;
+      }
+      filteredUpdates[field] = field === "email" ? normalizeEmail(value) : value.trim();
+      if (field === "email" && !Sequelize.Validator.isEmail(filteredUpdates.email)) {
+        errors.email = "Enter a valid email address.";
+      }
+    }
+    if (Object.keys(errors).length > 0) {
+      return res.status(400).json({ message: "Invalid user details.", errors });
+    }
+    if (filteredUpdates.email !== undefined) {
+      const duplicate = await Users.findOne({
+        where: { email: filteredUpdates.email, id: { [Op.ne]: targetUserId } },
+        attributes: ["id"],
+      });
+      if (duplicate) {
+        return res.status(400).json({ message: "Email address is already in use.", errors: { email: "Email address is already in use." } });
+      }
+    }
+
+    // Updating this allowlist leaves identity, password and training records intact.
+    if (Object.keys(filteredUpdates).length > 0) await targetUser.update(filteredUpdates);
+    if (specializationIds !== undefined) await targetUser.setSpecializations(specializationIds);
 
     // Fetch the updated user with excluded sensitive fields
     const updatedUser = await Users.findByPk(targetUserId, {
@@ -1146,6 +1170,12 @@ router.put("/:id", auth, isAdmin, async (req, res) => {
       user: updatedUser,
     });
   } catch (err) {
+    // The database unique constraint also protects against concurrent email edits.
+    if (err instanceof UniqueConstraintError &&
+        (Object.prototype.hasOwnProperty.call(err.fields || {}, "email") ||
+         err.errors.some(error => error.path === "email"))) {
+      return res.status(400).json({ message: "Email address is already in use.", errors: { email: "Email address is already in use." } });
+    }
     console.log(err);
     return res.status(500).json({ message: err.message });
   }

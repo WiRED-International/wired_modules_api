@@ -28,7 +28,8 @@ ExamTemplates.init(
         'general',
         'basic_qualifying',
         'act_final',
-        'specialization_final'
+        'specialization_final',
+        'practice'
       ),
       allowNull: true,
       defaultValue: null,

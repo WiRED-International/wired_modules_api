@@ -11,6 +11,15 @@ Downloads.init(
       primaryKey: true,
       autoIncrement: true,
     },
+    event_id: {
+      type: DataTypes.STRING(36),
+      allowNull: true,
+      validate: { isUUID: 'all' },
+    },
+    event_payload_hash: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+    },
     module_id: {
       type: DataTypes.INTEGER,
       allowNull: true,
@@ -70,6 +79,8 @@ Downloads.init(
     timestamps: false,
     freezeTableName: true,
     underscored: true, 
+    defaultScope: { attributes: { exclude: ['event_payload_hash'] } },
+    indexes: [{ name: 'downloads_event_id_unique', unique: true, fields: ['event_id'] }],
     validate: {
       // Custom validation to ensure at least ONE of the fields is provided for module_id or package_id
       atLeastOneField() {

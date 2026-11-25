@@ -358,6 +358,8 @@ Keywords.belongsToMany(Modules, { as: 'modules', through: 'module_keywords', for
 Modules.belongsToMany(Specializations, {
   as: 'specializations',
   through: 'module_specializations',
+  // The link-table migration defines only the two foreign keys.
+  timestamps: false,
   foreignKey: 'module_id',
   otherKey: 'specialization_id',
 });
@@ -365,6 +367,7 @@ Modules.belongsToMany(Specializations, {
 Specializations.belongsToMany(Modules, {
   as: 'modules',
   through: 'module_specializations',
+  timestamps: false,
   foreignKey: 'specialization_id',
   otherKey: 'module_id',
 });
