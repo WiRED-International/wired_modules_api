@@ -175,6 +175,21 @@ router.get('/available', auth, async (req, res) => {
   }
 });
 
+// Serialize only personal progress responses for the HealthMAP contract.
+function progressModules(modules = []) {
+  return (modules ?? []).map(module => {
+    const data = typeof module.toJSON === 'function' ? module.toJSON() : module;
+    return { ...data, has_quiz: [true, 1, '1', 'true'].includes(data.has_quiz) };
+  });
+}
+
+function progressScores(scores = []) {
+  return (scores ?? []).map(score => {
+    const data = typeof score.toJSON === 'function' ? score.toJSON() : score;
+    return { ...data, score: Number(data.score) };
+  });
+}
+
 // GET /api/classes/progress/basic
 // Returns the authenticated student's Basic CHW curriculum
 // using the Program -> program_modules -> Modules relationship.
@@ -233,43 +248,9 @@ router.get('/progress/basic', auth, async (req, res) => {
       });
     }
 
-    // The Basic Training progress tracker represents formal
-    // class-based training, so the student must be enrolled
-    // in a Basic CHW class.
-    const enrollment = await ClassEnrollments.findOne({
-      where: {
-        user_id: user.id,
-      },
-      include: [
-        {
-          model: Classes,
-          as: 'class',
-          required: true,
-          where: {
-            program_id: program.id,
-          },
-          attributes: [
-            'id',
-            'name',
-            'program_id',
-            'start_date',
-            'end_date',
-            'status',
-          ],
-        },
-      ],
-    });
-
-    if (!enrollment) {
-      return res.status(403).json({
-        message:
-          'You must be enrolled in a Basic CHW class to view Basic Training progress.',
-      });
-    }
-
     // Sort by the curriculum number at the beginning
     // of the module name, matching the admin progress view.
-    const modules = (program.modules ?? []).sort((a, b) => {
+    const modules = progressModules(program.modules).sort((a, b) => {
       const aNumber = parseFloat(a.name);
       const bNumber = parseFloat(b.name);
 
@@ -312,7 +293,7 @@ router.get('/progress/basic', auth, async (req, res) => {
         description: program.description,
       },
       modules,
-      quizScores,
+      quizScores: progressScores(quizScores),
     });
 
   } catch (err) {
@@ -382,42 +363,9 @@ router.get('/progress/act', auth, async (req, res) => {
       });
     }
 
-    // ACT progress represents formal class-based training,
-    // so the student must be enrolled in an ACT class.
-    const enrollment = await ClassEnrollments.findOne({
-      where: {
-        user_id: user.id,
-      },
-      include: [
-        {
-          model: Classes,
-          as: 'class',
-          required: true,
-          where: {
-            program_id: program.id,
-          },
-          attributes: [
-            'id',
-            'name',
-            'program_id',
-            'start_date',
-            'end_date',
-            'status',
-          ],
-        },
-      ],
-    });
-
-    if (!enrollment) {
-      return res.status(403).json({
-        message:
-          'You must be enrolled in an ACT class to view Advanced Training progress.',
-      });
-    }
-
     // Sort by the curriculum number at the beginning
     // of the module name, matching the Basic progress behavior.
-    const modules = (program.modules ?? []).sort((a, b) => {
+    const modules = progressModules(program.modules).sort((a, b) => {
       const aNumber = parseFloat(a.name);
       const bNumber = parseFloat(b.name);
 
@@ -460,7 +408,7 @@ router.get('/progress/act', auth, async (req, res) => {
         description: program.description,
       },
       modules,
-      quizScores,
+      quizScores: progressScores(quizScores),
     });
 
   } catch (err) {
@@ -571,19 +519,12 @@ router.get('/progress/specialization', auth, async (req, res) => {
       ],
     });
 
-    if (!enrollment) {
-      return res.status(403).json({
-        message:
-          'You must be enrolled in a Specialization class to view Specialization Training progress.',
-      });
-    }
-
-    const selection = enrollment.specialization_selection;
-
-    if (!selection || !selection.specialization) {
-      return res.status(400).json({
-        message:
-          'You must select a specialization before viewing Specialization Training progress.',
+    const selection = enrollment?.specialization_selection;
+    if (!selection?.specialization) {
+      return res.status(200).json({
+        specialization: {},
+        modules: [],
+        quizScores: [],
       });
     }
 
@@ -591,7 +532,7 @@ router.get('/progress/specialization', auth, async (req, res) => {
 
     // Sort by the curriculum number at the beginning
     // of the module name, matching Basic and ACT progress.
-    const modules = (specialization.modules ?? []).sort((a, b) => {
+    const modules = progressModules(specialization.modules).sort((a, b) => {
       const aNumber = parseFloat(a.name);
       const bNumber = parseFloat(b.name);
 
@@ -642,7 +583,7 @@ router.get('/progress/specialization', auth, async (req, res) => {
         name: specialization.name,
       },
       modules,
-      quizScores,
+      quizScores: progressScores(quizScores),
     });
 
   } catch (err) {
