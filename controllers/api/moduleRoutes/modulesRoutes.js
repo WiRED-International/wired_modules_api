@@ -3,6 +3,7 @@ const fetchModuleList = require('../../../services/modules/fetchModuleList');
 const auth = require('../../../middleware/auth');
 const requireRoles = require('../../../middleware/requireRoles');
 const ROLES = require('../../../utils/roles');
+const identity = require('../../../services/modules/packageIdentity');
 const { sequelize } = require('../../../models');
 const {
   Modules,
@@ -183,9 +184,15 @@ router.post('/', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
       }
     }
 
+    const externalId = identity.normalizeModuleId(module_id);
+    await identity.assertAvailable(Modules, externalId);
+    if (downloadLink) {
+      const metadata = await identity.inspectObject(downloadLink);
+      identity.assertIdentity(metadata, { module_id: externalId, name });
+    }
     const newModule = await Modules.create({
         name,
-        module_id,
+        module_id: externalId,
         description,
         version,
         downloadLink,
@@ -226,7 +233,7 @@ router.post('/', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
 
     res.status(201).json({ module: newModule });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(identity.identityStatus(err)).json({ message: identity.identityMessage(err) });
   }
 });
 
@@ -312,12 +319,37 @@ router.put('/:id', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
     }
     const updates = {};
 
+    const externalId = module_id !== undefined ? identity.normalizeModuleId(module_id) : module.module_id;
+    if (module_id !== undefined && externalId !== module.module_id) {
+      await identity.assertAvailable(Modules, externalId, module.id);
+    }
+    const identityChanged = (module_id !== undefined && externalId !== module.module_id)
+      || (name !== undefined && name !== module.name);
+    const linkChanged = downloadLink !== undefined && downloadLink !== module.downloadLink;
+    if (linkChanged && module.downloadLink) {
+      throw new identity.PackageIdentityError('Use the ZIP replacement workflow to change a module package.');
+    }
+    if (identityChanged || linkChanged) {
+      // Do not let the generic edit endpoint bypass package identity validation.
+      const currentPrefix = `https://${require('../../../services/s3/s3Client').healthMapBucket}.s3.${require('../../../services/s3/s3Client').region}.amazonaws.com/`;
+      if (module.downloadLink?.startsWith(currentPrefix)) {
+        const currentMetadata = await identity.inspectObject(module.downloadLink);
+        identity.assertIdentity(currentMetadata, { module_id: externalId, name: name ?? module.name });
+      }
+      if (linkChanged) {
+        if (downloadLink) {
+          const metadata = await identity.inspectObject(downloadLink);
+          identity.assertIdentity(metadata, { module_id: externalId, name: name ?? module.name }, true);
+        }
+      }
+    }
+
     if (name !== undefined) {
       updates.name = name;
     }
 
     if (module_id !== undefined) {
-      updates.module_id = module_id;
+      updates.module_id = externalId;
     }
 
     if (description !== undefined) {
@@ -417,7 +449,7 @@ router.put('/:id', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
 
     res.status(200).json({ message: "Module updated successfully", module});
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(identity.identityStatus(err)).json({ message: identity.identityMessage(err) });
   }
 });
 

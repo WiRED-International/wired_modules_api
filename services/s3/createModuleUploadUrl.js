@@ -20,7 +20,7 @@ const createModuleUploadUrl = async ({
     .replace(/_+/g, '_');
 
   const key =
-    existingKey && uploadId
+    uploadId
       ? `${moduleZipPrefix}${safeFileName.replace(/\.zip$/i, '')}_${uploadId}.zip`
       : existingKey || `${moduleZipPrefix}${safeFileName}`;
 
@@ -44,6 +44,7 @@ const createModuleUploadUrl = async ({
     downloadLink,
     key,
     fileName: safeFileName,
+    ...(uploadId ? { uploadId } : {}),
   };
 };
 

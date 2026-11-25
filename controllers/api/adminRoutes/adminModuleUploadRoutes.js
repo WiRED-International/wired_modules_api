@@ -23,6 +23,57 @@ const {
 } = require('../../../services/s3/s3Client');
 
 const createModuleUploadUrl = require('../../../services/s3/createModuleUploadUrl');
+const multer = require('multer');
+const { unlink } = require('fs/promises');
+const identity = require('../../../services/modules/packageIdentity');
+const inspectUpload = multer({ dest: require('os').tmpdir(),
+  limits: { fileSize: 2 * 1024 * 1024 * 1024, files: 1, fields: 1 },
+}).single('file');
+
+// Inspection happens before S3 upload and never publishes a package.
+router.post('/inspect-package', auth, requireRoles(ROLES.SUPER_ADMIN), (req, res) => {
+  inspectUpload(req, res, async error => {
+    try {
+      if (error) throw new identity.PackageIdentityError(error.code === 'LIMIT_FILE_SIZE'
+        ? 'Module ZIP exceeds the 2 GiB inspection limit.' : 'Unable to read the module ZIP upload.');
+      if (!req.file || !req.file.originalname.toLowerCase().endsWith('.zip')) {
+        throw new identity.PackageIdentityError('Please select a ZIP module package.');
+      }
+      const metadata = await identity.inspectFile(req.file.path);
+      if (req.body.moduleId) {
+        const module = await Modules.findByPk(req.body.moduleId);
+        if (!module) throw new identity.PackageIdentityError('Module not found.', 404);
+        identity.assertIdentity(metadata, module, true);
+      } else if (metadata) {
+        await identity.assertAvailable(Modules, metadata.module_id);
+      }
+      res.json({ metadata });
+    } catch (err) {
+      res.status(identity.identityStatus(err)).json({ message: err.message });
+    } finally {
+      if (req.file) await unlink(req.file.path).catch(() => {});
+    }
+  });
+});
+
+router.get('/identity-availability', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
+  try {
+    await identity.assertAvailable(Modules, req.query.module_id);
+    res.json({ available: true });
+  } catch (err) { res.status(identity.identityStatus(err)).json({ message: err.message }); }
+});
+
+router.get('/:moduleId/package-metadata', auth, requireRoles(ROLES.SUPER_ADMIN), async (req, res) => {
+  try {
+    const module = await Modules.findByPk(req.params.moduleId);
+    if (!module) throw new identity.PackageIdentityError('Module not found.', 404);
+    // Historical external links remain editable; new uploads use the configured bucket.
+    const prefix = `https://${healthMapBucket}.s3.${require('../../../services/s3/s3Client').region}.amazonaws.com/`;
+    const metadata = module.downloadLink?.startsWith(prefix)
+      ? await identity.inspectObject(module.downloadLink) : null;
+    res.json({ metadata });
+  } catch (err) { res.status(identity.identityStatus(err)).json({ message: err.message }); }
+});
 
 // Retrieve active and archived modules for Super Admins
 router.get(
@@ -71,6 +122,7 @@ router.post(
       const upload = await createModuleUploadUrl({
         fileName,
         contentType: contentType || 'application/zip',
+        uploadId: randomUUID(),
       });
 
       res.status(200).json(upload);
@@ -249,6 +301,9 @@ router.post(
         });
       }
 
+      const metadata = await identity.inspectObject(`${expectedPrefix}${replacementKey}`, object);
+      identity.assertIdentity(metadata, module, true);
+
       module.downloadLink = `${expectedPrefix}${replacementKey}`;
       module.packageSize = String(object.ContentLength);
       module.package_uploaded_at = new Date();
@@ -287,8 +342,8 @@ router.post(
     } catch (err) {
       console.error('Error confirming module ZIP replacement:', err);
 
-      return res.status(500).json({
-        message: 'Unable to confirm replacement ZIP.',
+      return res.status(identity.identityStatus(err)).json({
+        message: err.status ? err.message : 'Unable to confirm replacement ZIP.',
       });
     }
   }

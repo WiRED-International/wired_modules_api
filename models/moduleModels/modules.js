@@ -18,7 +18,8 @@ Modules.init(
         },
         module_id: {
             type: DataTypes.STRING,
-            allowNull: true
+            allowNull: true,
+            unique: 'modules_external_module_id_unique',
         },
         description: {
             type: DataTypes.TEXT,
