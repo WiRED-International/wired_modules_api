@@ -9,7 +9,7 @@ const USER_ROLE_ID = 1;
 const ADMIN_ROLE_ID = 2;
 const SUPER_ADMIN_ROLE_ID = 3;
 
-// Mock Tokens using actual users from your DB
+// Synthetic token identities; model calls are mocked below.
 const userToken = jwt.sign({ id: 1, roleId: USER_ROLE_ID }, SECRET);
 const adminToken = jwt.sign({ id: 2, roleId: ADMIN_ROLE_ID, organization_id: 1, country_id: 1, city_id: 1 }, SECRET);
 const superAdminToken = jwt.sign({ id: 3, roleId: SUPER_ADMIN_ROLE_ID }, SECRET);
@@ -186,25 +186,28 @@ describe('User Update Routes', () => {
     expect(res.body.message).toBe("User updated successfully");
   });
 
-test('Admin can only view users in their assigned country and organization', async () => {
-  const mockUsers = [
-    { id: 1, role_id: 1, country_id: 1, organization_id: 1 },
-  ];
+  test('Admin can only view regular users in their assigned country, city and organization', async () => {
+    const mockUsers = [{
+      id: 1, first_name: 'Scoped', last_name: 'Learner', email: 'learner@example.test',
+      country: { id: 1, name: 'Country' },
+      organization: { id: 1, name: 'Organization' },
+      city: { name: 'City' }, role: { id: USER_ROLE_ID, name: 'User' },
+    }];
+    Users.findAll.mockResolvedValueOnce(mockUsers);
 
-  Users.findAll.mockResolvedValue(mockUsers);
+    const res = await request(app)
+      .get('/users/search')
+      .set('Authorization', `Bearer ${adminToken}`);
 
-  const res = await request(app)
-    .get('/users')
-    .set('Authorization', `Bearer ${adminToken}`);
-
-  console.log('[RESPONSE BODY]', res.body); 
-
-  expect(res.statusCode).toBe(200);
-  expect(Array.isArray(res.body)).toBe(true);
-  expect(res.body.length).toBe(1);
-  expect(res.body[0].country_id).toBe(1);
-  expect(res.body[0].organization_id).toBe(1);
-});
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(mockUsers);
+    // A returned mock row alone cannot prove authorization: inspect the query.
+    expect(Users.findAll).toHaveBeenCalledTimes(1);
+    expect(Users.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { country_id: 1, city_id: 1, organization_id: 1, role_id: USER_ROLE_ID },
+      attributes: ['id', 'first_name', 'last_name', 'email'],
+    }));
+  });
 
 });
 
