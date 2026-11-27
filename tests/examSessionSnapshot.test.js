@@ -3,6 +3,7 @@ const request = require('supertest');
 
 jest.mock('../models', () => ({
   Users: { findByPk: jest.fn() },
+  ExamTemplates: { findByPk: jest.fn() },
   Exams: { findByPk: jest.fn() },
   ExamQuestions: { findAll: jest.fn() },
   ExamTemplateQuestions: { findAll: jest.fn() },
@@ -61,6 +62,21 @@ describe('Learner question snapshot', () => {
       id: 500,
       ...JSON.parse(JSON.stringify(values)),
     }));
+  });
+
+  test('scheduled exam still starts after its template is archived', async () => {
+    exam.exam_template_id = 9;
+    models.ExamTemplates.findByPk.mockResolvedValue({ id: 9, is_archived: true });
+    const response = await request(app).post('/exams/70/start-session');
+    expect(response.status).toBe(201);
+    expect(models.ExamSessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      exam_id: 70, active: true, questions_snapshot: expect.any(Array),
+    }), { transaction: expect.any(Object) });
+    expect(models.ExamTemplateQuestions.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { exam_template_id: 9 },
+    }));
+    expect(models.ExamTemplates.findByPk).not.toHaveBeenCalled();
+    expect(exam.exam_template_id).toBe(9);
   });
 
   afterEach(() => jest.restoreAllMocks());

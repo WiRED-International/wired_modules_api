@@ -37,7 +37,10 @@ jest.mock('../models', () => ({
   AdminPermissions: {
     findAll: jest.fn(),
   },
-  ExamTemplates: {},
+  ExamTemplates: {
+    findByPk: jest.fn().mockResolvedValue({ id: 5, is_archived: false }),
+    sequelize: { transaction: jest.fn(callback => callback({ LOCK: { UPDATE: 'UPDATE' } })) },
+  },
   ExamTemplateQuestions: {
     findAll: jest.fn(),
   },

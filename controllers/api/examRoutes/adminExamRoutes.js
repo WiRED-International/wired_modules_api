@@ -1,4 +1,5 @@
 const express = require('express');
+const withExamTemplate = require('../../../services/exams/withExamTemplate');
 const router = express.Router();
 const {
   Exams,
@@ -1188,7 +1189,7 @@ router.post('/', auth, requireExamStaff, async (req, res) => {
     const startUTC = localToUtcISO(localStart, zone);
     const endUTC = localToUtcISO(localEnd, zone);
 
-    const exam = await Exams.create({
+    const createExam = transaction => Exams.create({
       title,
       description,
       available_from: startUTC,
@@ -1196,7 +1197,10 @@ router.post('/', auth, requireExamStaff, async (req, res) => {
       duration_minutes,
       time_zone: zone,
       exam_template_id: exam_template_id || null
-    });
+    }, ...(transaction ? [{ transaction }] : []));
+    const exam = exam_template_id
+      ? await withExamTemplate(exam_template_id, true, (_template, transaction) => createExam(transaction))
+      : await createExam();
 
     res.status(201).json({
       message: "Exam created successfully (UTC normalized).",
@@ -1209,8 +1213,9 @@ router.post('/', auth, requireExamStaff, async (req, res) => {
 
   } catch (err) {
     console.error('❌ Failed to create exam:', err);
-    res.status(500).json({
-      message: 'Failed to create exam',
+    res.status(err.status || 500).json({
+      ...(err.code ? { code: err.code } : {}),
+      message: err.status ? err.message : 'Failed to create exam',
       error: err.message
     });
   }
@@ -3073,7 +3078,7 @@ router.put('/:examId', auth, requireExamStaff, async (req, res) => {
       }
     }
 
-    await exam.update({
+    const updateExam = transaction => exam.update({
 
       title,
 
@@ -3093,7 +3098,13 @@ router.put('/:examId', auth, requireExamStaff, async (req, res) => {
       exam_template_id:
         exam_template_id ?? exam.exam_template_id
 
-    });
+    }, ...(transaction ? [{ transaction }] : []));
+
+    if (exam_template_id && Number(exam_template_id) !== Number(exam.exam_template_id)) {
+      await withExamTemplate(exam_template_id, true, (_template, transaction) => updateExam(transaction));
+    } else {
+      await updateExam();
+    }
 
     res.json({
 
@@ -3111,10 +3122,11 @@ router.put('/:examId', auth, requireExamStaff, async (req, res) => {
       err
     );
 
-    res.status(500).json({
+    res.status(err.status || 500).json({
+      ...(err.code ? { code: err.code } : {}),
 
       message:
-        'Failed to update exam',
+        err.status ? err.message : 'Failed to update exam',
 
       error:
         err.message

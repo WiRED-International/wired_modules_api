@@ -23,6 +23,11 @@ ExamTemplates.init(
       allowNull: false,
       defaultValue: "Basic Training"
     },
+    is_archived: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     exam_type: {
       type: DataTypes.ENUM(
         'general',

@@ -1,4 +1,6 @@
 const router = require('express').Router();
+const { Op } = require('sequelize');
+const withExamTemplate = require('../../../services/exams/withExamTemplate');
 
 const auth = require("../../../middleware/auth");
 const isAdmin = require('../../../middleware/isAdmin');
@@ -131,9 +133,31 @@ router.post('/templates/import/save', auth, isSuperAdmin, parseTemplateImportJso
 router.get('/templates', auth, isSuperAdmin, async (req, res) => {
   try {
 
-    const templates = await ExamTemplates.findAll({
-      order: [['created_at', 'DESC']]
-    });
+    const status = req.query.status || 'active';
+    if (!['active', 'archived', 'all'].includes(status)) {
+      return res.status(400).json({ message: 'status must be active, archived, or all' });
+    }
+    const where = {};
+    if (status !== 'all') where.is_archived = status === 'archived';
+    if (req.query.program) where.program = req.query.program;
+    if (req.query.search) {
+      where[Op.or] = ['title', 'description'].map(field => ({
+        [field]: { [Op.like]: `%${req.query.search}%` },
+      }));
+    }
+    const options = { where, order: [['created_at', 'DESC']] };
+    if (req.query.page !== undefined || req.query.limit !== undefined) {
+      const page = Number(req.query.page || 1);
+      const limit = Number(req.query.limit || 20);
+      if (!Number.isSafeInteger(page) || page < 1 ||
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+          !Number.isSafeInteger((page - 1) * limit)) {
+        return res.status(400).json({ message: 'Use a positive page and a limit from 1 to 100' });
+      }
+      options.limit = limit;
+      options.offset = (page - 1) * limit;
+    }
+    const templates = await ExamTemplates.findAll(options);
 
     res.json(templates);
 
@@ -147,6 +171,23 @@ router.get('/templates', auth, isSuperAdmin, async (req, res) => {
     });
   }
 });
+
+// Match instructional module archive/restore conventions.
+for (const [action, archived] of [['archive', true], ['restore', false]]) {
+  router.patch(`/templates/:templateId/${action}`, auth, isSuperAdmin, async (req, res) => {
+    try {
+      const template = await withExamTemplate(req.params.templateId, false, async (template, transaction) => {
+        if (template.is_archived !== archived) {
+          await template.update({ is_archived: archived }, { transaction });
+        }
+        return template;
+      });
+      return res.json({ message: `Template ${archived ? 'archived' : 'restored'} successfully.`, template });
+    } catch (error) {
+      return res.status(error.status || 500).json({ message: error.status ? error.message : 'Unable to update template archive status.' });
+    }
+  });
+}
 
 router.post('/templates', auth, isSuperAdmin, async (req, res) => {
 
@@ -388,28 +429,13 @@ router.delete('/templates/:templateId', auth, isSuperAdmin, async (req, res) => 
 
   try {
 
-    const template = await ExamTemplates.findByPk(templateId);
-
-    if (!template) {
-      return res.status(404).json({
-        message: 'Template not found',
-      });
-    }
-
-    const examCount = await Exams.count({
-      where: {
-        exam_template_id: templateId,
-      },
+    await withExamTemplate(templateId, false, async (template, transaction) => {
+      const examCount = await Exams.count({ where: { exam_template_id: templateId }, transaction });
+      if (examCount > 0) {
+        throw Object.assign(new Error('This template cannot be deleted because it has been used to create exams.'), { status: 409 });
+      }
+      await template.destroy({ transaction });
     });
-
-    if (examCount > 0) {
-      return res.status(409).json({
-        message:
-          'This template cannot be deleted because it has been used to create exams.',
-      });
-    }
-
-    await template.destroy();
 
     res.json({
       message: '✅ Template deleted successfully',
@@ -422,8 +448,8 @@ router.delete('/templates/:templateId', auth, isSuperAdmin, async (req, res) => 
       error
     );
 
-    res.status(500).json({
-      message: 'Failed to delete template',
+    res.status(error.status || 500).json({
+      message: error.status ? error.message : 'Failed to delete template',
       error: error.message,
     });
 

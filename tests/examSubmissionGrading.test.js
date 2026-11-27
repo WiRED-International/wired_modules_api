@@ -2,6 +2,7 @@ const express = require('express');
 const request = require('supertest');
 
 jest.mock('../models', () => ({
+  ExamTemplates: { findByPk: jest.fn() },
   ExamSessions: { findByPk: jest.fn(), getTableName: () => 'exam_sessions',
     sequelize: { transaction: jest.fn() } },
 }));
@@ -67,4 +68,24 @@ test('duplicate submission response stays unchanged and bypasses grading', async
   expect(response.body).toEqual({ message: 'Exam already submitted' });
   expect(Exams.findByPk).not.toHaveBeenCalled();
   expect(session.update).not.toHaveBeenCalled();
+});
+
+
+test('existing archived-template exam completes with its original answers and score', async () => {
+  const { ExamTemplates } = require('../models');
+  const TemplateQuestions = require('../models/examModels/examTemplateQuestions');
+  ExamTemplates.findByPk.mockResolvedValue({ id: 9, is_archived: true });
+  Exams.findByPk.mockResolvedValue({ id: 7, exam_template_id: 9 });
+  TemplateQuestions.findAll.mockResolvedValue([{
+    id: 1, options: { a: 'First', b: 'Second' }, correct_answers: ['b'], toJSON: () => ({}),
+  }]);
+  const response = await submit();
+  expect(response.status).toBe(200);
+  expect(response.body.score).toBe('100.00');
+  expect(session.update).toHaveBeenCalledWith({ answers, score: 100,
+    submitted_at: expect.any(Date), active: false }, { transaction });
+  expect(TemplateQuestions.findAll).toHaveBeenCalledWith(expect.objectContaining({
+    where: { exam_template_id: 9 }, transaction,
+  }));
+  expect(ExamTemplates.findByPk).not.toHaveBeenCalled();
 });
