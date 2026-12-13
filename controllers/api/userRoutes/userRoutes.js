@@ -941,17 +941,17 @@ router.get("/:id/transcript", auth, isAdmin, async (req, res) => {
       }
     }
 
-    const transcript = await buildLearnerTranscript(targetUserId);
+    const { parseCmeYear } = require("../../../services/learner/transcriptCmeService");
+    const cmeYear = parseCmeYear(req.query.cmeYear);
+    const result = await buildLearnerTranscript(targetUserId, { includeCme: true, cmeYear });
 
-    return res.json({
-      transcript,
-    });
+    return res.json(result);
 
   } catch (err) {
 
     console.error(err);
 
-    return res.status(500).json({
+    return res.status(err.status === 400 ? 400 : 500).json({
       message: err.message,
     });
 

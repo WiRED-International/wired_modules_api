@@ -11,6 +11,7 @@ const {
   ClassEnrollments,
   ClassEnrollmentSpecializations,
 } = require("../../models");
+const { rowEvidence, examEvidence, loadTranscriptCme } = require('./transcriptCmeService');
 /**
  * Builds a normalized learning transcript for a learner.
  *
@@ -96,7 +97,7 @@ function normalizeLegacyProgramName(program) {
   }
 }
 
-async function buildLearnerTranscript(userId) {
+async function buildLearnerTranscript(userId, options = {}) {
 
   const quizScores = await QuizScores.findAll({
 
@@ -106,6 +107,7 @@ async function buildLearnerTranscript(userId) {
 
       attributes: [
           "id",
+          "module_id",
           "score",
           "date_taken",
       ],
@@ -114,8 +116,11 @@ async function buildLearnerTranscript(userId) {
         {
           model: Modules,
           as: "module",
+          required: false,
 
           attributes: [
+            "id",
+            "is_archived",
             "module_id",
             "name",
             "training_type",
@@ -155,26 +160,30 @@ async function buildLearnerTranscript(userId) {
 
   });
 
+  const evidence = options.includeCme
+    ? await loadTranscriptCme(userId, options.cmeYear ?? null) : null;
   const transcript = quizScores.map((quiz) => ({
 
     recordId: `quiz-${quiz.id}`,
 
-    displayId: quiz.module.module_id,
+    displayId: quiz.module ? quiz.module.module_id : String(quiz.module_id),
 
-    title: quiz.module.name,
+    title: quiz.module?.name ?? `Module ${quiz.module_id}`,
 
     type: "Module",
 
-    training: normalizeCurriculum(quiz.module),
+    training: quiz.module ? normalizeCurriculum(quiz.module) : "Unknown",
 
     specializations:
-      quiz.module.specializations?.map((s) => s.name) || [],
+      quiz.module?.specializations?.map((s) => s.name) || [],
 
     completedAt: quiz.date_taken,
 
     score: quiz.score,
 
     status: "Completed",
+    ...(evidence ? { cme: rowEvidence(quiz,
+      evidence.byModule.get(String(quiz.module_id)) || [], options.cmeYear ?? null) } : {}),
 
   }));
 
@@ -311,6 +320,7 @@ async function buildLearnerTranscript(userId) {
       score: session.score,
 
       status: "Completed",
+      ...(evidence ? { cme: examEvidence() } : {}),
 
     }))
 
@@ -322,7 +332,18 @@ async function buildLearnerTranscript(userId) {
         new Date(a.completedAt).getTime()
     );
 
-    return transcript;
+    if (!evidence) return transcript;
+    const years = new Set(evidence.years);
+    for (const row of transcript) {
+      if (row.completedAt == null) continue;
+      const date = new Date(row.completedAt);
+      if (!Number.isNaN(date.getTime())) years.add(date.getUTCFullYear());
+    }
+    return { transcript, cme: {
+      selectedYear: options.cmeYear ?? null,
+      availableYears: [...years].sort((a, b) => b - a),
+      annualSummary: evidence.annualSummary,
+    } };
 
 }
 

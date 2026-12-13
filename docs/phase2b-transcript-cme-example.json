@@ -1,0 +1,323 @@
+{
+  "transcript": [
+    {
+      "recordId": "quiz-1",
+      "displayId": "example-1",
+      "title": "Synthetic module 1",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 1,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-2",
+      "displayId": "example-2",
+      "title": "Synthetic module 2",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 2,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-3",
+      "displayId": "example-3",
+      "title": "Synthetic module 3",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 3,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-4",
+      "displayId": "example-4",
+      "title": "Synthetic module 4",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 4,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-5",
+      "displayId": "example-5",
+      "title": "Synthetic module 5",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 5,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-6",
+      "displayId": "example-6",
+      "title": "Synthetic module 6",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 6,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-7",
+      "displayId": "example-7",
+      "title": "Synthetic module 7",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 7,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-8",
+      "displayId": "example-8",
+      "title": "Synthetic module 8",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 5,
+        "evidenceStatus": "award_recorded",
+        "latestResult": "passed",
+        "warnings": [],
+        "records": [
+          {
+            "ledgerId": 8,
+            "year": 2026,
+            "creditsAwarded": 5,
+            "kind": "positive_award",
+            "recordedAt": "2026-06-02T12:00:00Z",
+            "creditedScore": 85,
+            "creditedCompletionAt": "2026-06-01T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-9",
+      "displayId": "example-9",
+      "title": "Synthetic module 9",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 0,
+        "evidenceStatus": "historical_marker",
+        "latestResult": "passed",
+        "warnings": [
+          "immutable_snapshot_unavailable"
+        ],
+        "records": [
+          {
+            "ledgerId": 9,
+            "year": 2025,
+            "creditsAwarded": 0,
+            "kind": "zero_credit_marker",
+            "recordedAt": "2025-12-01T12:00:00Z",
+            "creditedScore": null,
+            "creditedCompletionAt": null
+          }
+        ]
+      }
+    },
+    {
+      "recordId": "quiz-10",
+      "displayId": "example-10",
+      "title": "Synthetic module 10",
+      "type": "Module",
+      "training": "CME",
+      "specializations": [],
+      "completedAt": "2026-06-01T12:00:00Z",
+      "score": 90,
+      "status": "Completed",
+      "cme": {
+        "applicability": "cme",
+        "currentMetadataCreditType": "cme",
+        "selectedYearCredits": 0,
+        "evidenceStatus": "historical_marker",
+        "latestResult": "passed",
+        "warnings": [
+          "immutable_snapshot_unavailable"
+        ],
+        "records": [
+          {
+            "ledgerId": 10,
+            "year": 2025,
+            "creditsAwarded": 0,
+            "kind": "zero_credit_marker",
+            "recordedAt": "2025-12-01T12:00:00Z",
+            "creditedScore": null,
+            "creditedCompletionAt": null
+          }
+        ]
+      }
+    }
+  ],
+  "cme": {
+    "selectedYear": 2026,
+    "availableYears": [
+      2026,
+      2025
+    ],
+    "annualSummary": {
+      "status": "available",
+      "year": 2026,
+      "openingCredits": 0,
+      "awardedCredits": 40,
+      "totalCredits": 40,
+      "targetCredits": 50
+    }
+  }
+}
