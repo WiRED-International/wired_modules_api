@@ -4,7 +4,7 @@ const auth = require('../../../middleware/auth');
 const { Downloads, Modules, Packages, Users, Countries } = require('../../../models')
 const { Op } = require('sequelize');
 const Sequelize = require('sequelize');
-const getCountryCode = require('../../../utils/getCountryCode');
+const { attributeDownloadCountry } = require('../../../services/downloadCountryAttribution');
 const { Parser } = require('json2csv');
 const  {formatDate, formatTime}  = require('../../../utils/formatDate');
 const eventIdentity = require('../../../services/downloadEventIdentity');
@@ -194,30 +194,8 @@ router.post('/', async (req, res) => {
         }
         const submitted = identity ? eventIdentity.canonicalize(req.body) : req.body;
         const { module_id, package_id, user_id } = submitted;
-        let { latitude, longitude, country_id, country_code } = submitted;
-
-        const locationAbsent = [latitude, longitude, country_id, country_code]
-            .every(value => value === undefined || value === null);
-        if (locationAbsent) {
-            // Unknown geography is supported by the nullable columns; no enrichment needed.
-            latitude = longitude = country_id = country_code = null;
-        } else {
-            if (!country_code) {
-                country_code = await getCountryCode(latitude, longitude);
-                if (!country_code) {
-                    country_code = null
-                }
-            }
-            if (identity) country_code = eventIdentity.countryCode(country_code);
-            if (!country_id) {
-                const country = await Countries.findOne({ where: { code: country_code } })
-                if (!country) {
-                    country_id = null;
-                } else {
-                    country_id = country.id;
-                }
-            }
-        }
+        const { geography: { latitude, longitude, country_id, country_code } } =
+            await attributeDownloadCountry(submitted, { eventIdRequest: Boolean(identity) });
 
 
 
@@ -239,8 +217,10 @@ router.post('/', async (req, res) => {
         if (err.status === 400 || err.status === 409) {
             return res.status(err.status).json({ message: err.message });
         }
-        console.log(err);
-        res.status(500).json(err);
+        const category = err instanceof Sequelize.ValidationError ? 'validation_failure' :
+            err instanceof Sequelize.ConnectionError || err instanceof Sequelize.DatabaseError ? 'database_failure' : 'unexpected_error';
+        try { console.error({ component: 'download_ingestion', event: 'failed', category }); } catch { /* best effort */ }
+        res.status(500).json({ message: 'Unable to record download event.' });
     }
 });
 

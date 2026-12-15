@@ -1,17 +1,22 @@
-const router = require('express').Router();
+const { Router } = require('express');
 const isSuperAdmin = require('../../middleware/isSuperAdmin');
 const auth = require('../../middleware/auth');
+const { selectBrowserKey } = require('../../config/googleApiKeys');
 
-router.get('/', auth, isSuperAdmin, async (req, res) => {
-    try {
-      
-      res.status(200).json({
-        googleAPIKey: process.env.GOOGLE_API_KEY,
-      });
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ message: err.message });
-    }
-})
+function createGoogleAPIKeyRouter({ environment } = {}) {
+    const router = Router();
+    router.get('/', auth, isSuperAdmin, (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+            const googleAPIKey = selectBrowserKey(environment);
+            if (googleAPIKey) return res.status(200).json({ googleAPIKey });
+        } catch {
+            try { console.error({ component: 'browser_maps_configuration', event: 'configuration_failure' }); } catch { /* best effort */ }
+        }
+        return res.status(500).json({ message: 'Map configuration is unavailable.' });
+    });
+    return router;
+}
 
-module.exports = router;
+module.exports = createGoogleAPIKeyRouter();
+module.exports.createGoogleAPIKeyRouter = createGoogleAPIKeyRouter;

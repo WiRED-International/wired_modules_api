@@ -6,7 +6,8 @@ jest.mock('../models', () => ({
   Downloads: { findAll: jest.fn(), findAndCountAll: jest.fn(), findByPk: jest.fn(), create: jest.fn() },
   Modules: {}, Packages: {}, Users: {}, Countries: { findOne: jest.fn() },
 }));
-jest.mock('../utils/getCountryCode', () => jest.fn().mockResolvedValue(null));
+jest.mock('../services/geocodingService', () => ({ getSharedGeocodingService: () => ({ resolveCountry: jest.fn().mockResolvedValue({ outcome: 'no_usable_country' }) }) }));
+jest.mock('../services/geocodingTelemetry', () => ({ getDefaultTelemetry: () => ({ recordReference: jest.fn() }) }));
 const { Downloads, Countries } = require('../models');
 const app = express();
 app.use(express.json());

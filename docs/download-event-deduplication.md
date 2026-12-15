@@ -59,3 +59,15 @@ No authentication, reporting metric, download-completion verification, alerting,
 retry queue, dependencies or rate-control policy is introduced. Existing public
 ingestion identity/location trust limitations remain. Database integration/migration
 execution is intentionally excluded from this change's local tests.
+
+## Geographic enrichment reliability
+
+The subsequent reliability implementation uses bounded shared geocoding, process-local
+resource protection, and sanitized telemetry; see [geocoding-reliability.md](geocoding-reliability.md).
+Expected enrichment and operational enrichment-only country lookup failures permit an
+insertion attempt with unresolved derived attribution. Actual persistence failures still
+return failure, with a generic sanitized POST 500 body. Identity computation, normalization,
+replay, conflicts and unique-index arbitration are unchanged. Derived geography never enters
+the submitted fingerprint. Accepted unresolved rows replay unchanged and are not automatically
+re-enriched after service recovery. The earlier deployment notes describe the identity change;
+the later reliability work adds outbound rate protection without changing that identity policy.

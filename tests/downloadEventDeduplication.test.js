@@ -5,13 +5,15 @@ jest.mock('../models', () => ({
   Downloads: { findOne: jest.fn(), create: jest.fn() },
   Modules: {}, Packages: {}, Users: {}, Countries: { findOne: jest.fn() },
 }));
-jest.mock('../utils/getCountryCode', () => jest.fn());
+jest.mock('../services/geocodingService', () => ({ getSharedGeocodingService: () => ({ resolveCountry: mockResolveCountry }) }));
+const mockResolveCountry = jest.fn();
+jest.mock('../services/geocodingTelemetry', () => ({ getDefaultTelemetry: () => ({ recordReference: jest.fn() }) }));
 jest.mock('../config/connection', () => {
   const Sequelize = require('sequelize');
   return new Sequelize('unused', 'unused', 'unused', { dialect: 'mysql', logging: false });
 });
 const { Downloads, Countries } = require('../models');
-const getCountryCode = require('../utils/getCountryCode');
+const getCountryCode = mockResolveCountry;
 const identity = require('../services/downloadEventIdentity');
 const app = express();
 app.use(express.json());
@@ -24,7 +26,7 @@ const post = data => request(app).post('/api/downloads').send(data);
 beforeEach(() => {
   jest.resetAllMocks();
   Downloads.findOne.mockResolvedValue(null);
-  getCountryCode.mockResolvedValue('KE');
+  getCountryCode.mockResolvedValue({ outcome: 'resolved', countryCode: 'KE' });
   Countries.findOne.mockResolvedValue({ id: 1 });
   Downloads.create.mockImplementation(async values => row({ id: 12, download_date: 1790000000, ...values }));
 });
@@ -96,7 +98,7 @@ test('explicit country without coordinates retains country resolution', async ()
 
 test.each([undefined, eventId])('zero coordinates still use geocoding (event_id=%s)', async event_id => {
   expect((await post({ module_id: 7, event_id, latitude: 0, longitude: 0 })).status).toBe(200);
-  expect(getCountryCode).toHaveBeenCalledWith(...(event_id ? ['0.00000000', '0.00000000'] : [0, 0]));
+  expect(getCountryCode).toHaveBeenCalledWith(event_id ? { latitude: '0.00000000', longitude: '0.00000000' } : { latitude: 0, longitude: 0 });
 });
 
 test('identical retry replays original row without geocoding, lookup or insert', async () => {
@@ -172,9 +174,9 @@ test('omitted and null optional values replay equivalently after normalization',
 });
 
 test('geocoding uses canonical coordinates and normalizes its country result before lookup/storage', async () => {
-  getCountryCode.mockResolvedValue('ke');
+  getCountryCode.mockResolvedValue({ outcome: 'resolved', countryCode: 'ke' });
   expect((await post({ ...body(), latitude: '1.234567895' })).status).toBe(200);
-  expect(getCountryCode).toHaveBeenCalledWith('1.23456790', '36.50000000');
+  expect(getCountryCode).toHaveBeenCalledWith({ latitude: '1.23456790', longitude: '36.50000000' });
   expect(Countries.findOne).toHaveBeenCalledWith({ where: { code: 'KE' } });
   expect(Downloads.create.mock.calls[0][0].country_code).toBe('KE');
 });
